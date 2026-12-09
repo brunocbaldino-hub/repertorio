@@ -259,3 +259,15 @@ select.inp{appearance:none;-webkit-appearance:none;background-image:linear-gradi
 
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (min-width:700px){.readout .note{font-size:150px}.cover h1{font-size:56px}}
+
+/* editor da minha versão */
+.ed-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:16px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.sheet-text.edit{padding-bottom:30vh}
+.sheet-text .cb{border:0;background:var(--red-soft);color:var(--red-2);font:inherit;font-weight:800;font-size:.92em;border-radius:8px;padding:1px 7px;margin:0 .3em .1em 0;cursor:pointer}
+.sheet-text .crow .cb{margin:0}
+.sheet-text .wd{cursor:pointer;border-radius:4px;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:4px}
+.sheet-text .wd:active{background:var(--surface-2)}
+.sheet-text .secb{border:0;background:transparent;font-family:inherit;cursor:pointer;padding:0}
+.pick{display:flex;flex-wrap:wrap;gap:6px}
+.pick button{border:1.5px solid var(--line-2);background:transparent;border-radius:999px;padding:7px 11px;font-size:14px;font-weight:700;color:var(--text-2);min-width:42px}
+.pick button[aria-pressed="true"]{background:var(--red);border-color:var(--red);color:#fff}

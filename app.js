@@ -265,14 +265,17 @@
   function openOnline(doc, songId) {
     const saved = songId ? null : db.songs.find(s => norm(s.title) === norm(doc.m) && norm(s.artist) === norm(doc.a));
     const s = openSheet(`<h3>${esc(doc.m)}</h3><p>${esc(doc.a)}${saved ? " · já está no seu repertório" : ""}</p>
-      <ol class="steps"><li>Toque em <b>Abrir a cifra</b>.</li><li>No site, toque e segure no começo da cifra, arraste até o fim e toque em <b>Copiar</b>.</li><li>Volte para o app: ele traz a cifra com um toque.</li></ol>
-      <div class="row">${saved ? `<a class="btn grow" href="#/musica/${saved.id}">Ver a minha</a>` : ""}<button class="btn primary grow" data-open>Abrir a cifra</button></div>`);
-    $("[data-open]", s.el).onclick = () => {
-      setPending({ title: doc.m, artist: doc.a, url: ccUrl(doc), at: Date.now(), songId: songId || null });
+      <ol class="steps"><li>Abra a cifra no Cifra Club ou em outro site.</li><li>No site, toque e segure no começo da cifra, arraste até o fim e toque em <b>Copiar</b>.</li><li>Volte para o app: ele traz a cifra com um toque.</li></ol>
+      <div class="row">${saved ? `<a class="btn grow" href="#/musica/${saved.id}">Ver a minha</a>` : ""}<button class="btn primary grow" data-open>Abrir no Cifra Club</button></div>
+      <button class="btn block" data-other style="margin-top:10px">${icon("search")} Procurar em outros sites</button>`);
+    const go = url => {
+      setPending({ title: doc.m, artist: doc.a, url, at: Date.now(), songId: songId || null });
       s.close();
-      window.open(ccUrl(doc), "_blank");
+      window.open(url, "_blank");
       const h = location.hash; if (!h || h === "#/" || h.startsWith("#/buscar")) viewLibrary();
     };
+    $("[data-open]", s.el).onclick = () => go(ccUrl(doc));
+    $("[data-other]", s.el).onclick = () => go("https://www.google.com/search?q=" + encodeURIComponent(`cifra ${doc.m} ${doc.a} -cifraclub`));
     const a = $("a", s.el); if (a) a.onclick = () => s.close();
   }
   async function importPending(p) {
@@ -527,10 +530,10 @@
       </div>`;
     const draw = () => {
       $$(".versions button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === ver));
-      $("#editBtn").href = `#/editar/${s.id}${ver === "mine" ? "?v=mine" : ""}`;
+      $("#editBtn").href = ver === "mine" ? `#/versao/${s.id}` : `#/editar/${s.id}`;
       if (ver === "mine" && !s.mine) {
-        $("#content").innerHTML = `<div class="no-version"><p>Você ainda não tem a sua versão. Ela começa como cópia da original, e aí você muda acordes, corta partes e anota do jeito que toca.</p><button class="btn primary" id="mk">${icon("edit")} Criar minha versão</button></div>`;
-        $("#mk").onclick = () => { location.hash = `#/editar/${s.id}?v=mine`; };
+        $("#content").innerHTML = `<div class="no-version"><p>Você ainda não tem a sua versão. Ela começa igual à original e aí é só tocar no acorde para trocar, tocar na palavra para pôr acorde e apagar as partes que você não faz.</p><button class="btn primary" id="mk">${icon("edit")} Criar minha versão</button></div>`;
+        $("#mk").onclick = () => { s.mine = s.body; s.view = "mine"; save(); location.hash = `#/versao/${s.id}`; };
       } else if (ver === "body" && !looksLikeCifra(s.body)) {
         $("#content").innerHTML = `<div class="no-version"><p>${s.body.trim() ? "O que foi salvo aqui não parece uma cifra (sem acordes)." : "Esta música ainda não tem cifra."}</p><button class="btn primary" id="refetch">${icon("search")} Buscar a cifra de ${esc(s.title)}</button>${s.body.trim() ? `<p class="muted" style="margin-top:22px">Texto salvo:</p><p class="muted" style="white-space:pre-wrap;word-break:break-word">${esc(s.body.slice(0, 400))}</p>` : ""}</div>`;
         $("#refetch").onclick = async () => {
@@ -544,8 +547,8 @@
           $("#refetch").disabled = false;
         };
       } else {
-        $("#content").innerHTML = `<div class="sheet-text" id="sheet" style="--fs:${db.settings.fs}px">${renderSheet(ver === "mine" ? s.mine : s.body, semi, prefersFlats(s, semi))}</div>
-          ${ver === "body" && s.source ? `<p class="muted" style="margin:-36vh 0 36vh">Fonte: <a href="${esc(s.source)}" target="_blank" rel="noopener">Cifra Club</a></p>` : ""}`;
+        $("#content").innerHTML = (ver === "mine" ? `<a class="btn small" href="#/versao/${s.id}" style="margin-top:16px">${icon("edit")} Mudar minha versão</a>` : "") + `<div class="sheet-text" id="sheet" style="--fs:${db.settings.fs}px">${renderSheet(ver === "mine" ? s.mine : s.body, semi, prefersFlats(s, semi))}</div>
+          ${ver === "body" && s.source ? `<p class="muted" style="margin:-36vh 0 36vh">Fonte: <a href="${esc(s.source)}" target="_blank" rel="noopener">${/cifraclub/.test(s.source) ? "Cifra Club" : "site de origem"}</a></p>` : ""}`;
       }
       $("#tLbl").innerHTML = `${semi > 0 ? "+" : ""}${semi}<small>tom</small>`;
       $("#keyFact").hidden = !s.key;
@@ -578,6 +581,125 @@
     draw();
     wantAwake = true; keepAwake(true);
     cleanup = () => { setPlay(false); wantAwake = false; keepAwake(false); document.body.classList.remove("no-tabs"); };
+  }
+
+  /* ---------- Minha versão: editar tocando nos acordes ---------- */
+  const QUALS = [["", "maior"], ["m", "m"], ["7", "7"], ["m7", "m7"], ["7M", "7M"], ["6", "6"], ["9", "9"], ["7(9)", "7(9)"], ["m7(9)", "m7(9)"], ["sus4", "sus4"], ["º", "dim"], ["m7(b5)", "m7(b5)"], ["7(b9)", "7(b9)"], ["add9", "add9"]];
+  const ROOTS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+  function chordPicker(title, initial, onOk, onDelete) {
+    const s = openSheet(`<h3>${esc(title)}</h3>
+      <input class="inp" id="cp" value="${esc(initial || "")}" placeholder="Ex.: Am7" autocapitalize="off" autocomplete="off" spellcheck="false" style="font-size:24px;font-weight:800;color:var(--red-2);margin:8px 0 14px">
+      <div class="grp" style="margin:0 0 6px">Nota</div><div class="pick" id="pr">${ROOTS.map(r => `<button data-r="${r}">${r}</button>`).join("")}</div>
+      <div class="grp" style="margin:14px 0 6px">Tipo</div><div class="pick" id="pq">${QUALS.map(([v, l]) => `<button data-q="${esc(v)}">${esc(l)}</button>`).join("")}</div>
+      <div class="grp" style="margin:14px 0 6px">Baixo</div><div class="pick" id="pb"><button data-b="">sem</button>${ROOTS.map(r => `<button data-b="${r}">/${r}</button>`).join("")}</div>
+      <div class="row" style="margin-top:20px">${onDelete ? `<button class="btn danger grow" data-del>Apagar</button>` : ""}<button class="btn primary grow" data-ok>${onDelete ? "Trocar" : "Pôr acorde"}</button></div>`);
+    const inp = $("#cp", s.el);
+    const parts = () => { const m = /^([A-G](?:#|b)?)([^/]*)(?:\/(.+))?$/.exec(inp.value.trim()) || []; return { r: m[1] || "", q: m[2] || "", b: m[3] || "" }; };
+    const set = o => { const p = { ...parts(), ...o }; inp.value = (p.r || "C") + p.q + (p.b ? "/" + p.b : ""); mark(); };
+    const mark = () => { const p = parts(); $$("#pr button", s.el).forEach(b => b.setAttribute("aria-pressed", b.dataset.r === p.r)); $$("#pq button", s.el).forEach(b => b.setAttribute("aria-pressed", b.dataset.q === p.q)); $$("#pb button", s.el).forEach(b => b.setAttribute("aria-pressed", b.dataset.b === p.b)); };
+    $$("#pr button", s.el).forEach(b => b.onclick = () => set({ r: b.dataset.r }));
+    $$("#pq button", s.el).forEach(b => b.onclick = () => set({ q: b.dataset.q }));
+    $$("#pb button", s.el).forEach(b => b.onclick = () => set({ b: b.dataset.b }));
+    inp.oninput = mark; mark();
+    $("[data-ok]", s.el).onclick = () => { const v = inp.value.trim().replace(/\s+/g, ""); if (!isChordTok(v)) return toast("Esse acorde não ficou certo. Ex.: Am7, G/B"); s.close(); onOk(v); };
+    if (onDelete) $("[data-del]", s.el).onclick = () => { s.close(); onDelete(); };
+  }
+  function tokensOf(line) { const out = []; const re = /\S+/g; let m; while ((m = re.exec(line))) out.push({ col: m.index, tok: m[0] }); return out; }
+  function buildLine(toks) {
+    let out = "";
+    toks.sort((a, b) => a.col - b.col).forEach(t => { const col = Math.max(t.col, out.length ? out.length + 1 : 0); out += " ".repeat(col - out.length) + t.tok; });
+    return out;
+  }
+  function viewVersion(id) {
+    const s = songById(id);
+    if (!s) return (location.hash = "#/");
+    if (!s.mine) { s.mine = s.body; save(); }
+    document.body.classList.add("no-tabs");
+    let lines = s.mine.replace(/\r/g, "").split("\n");
+    const hist = [];
+    view.innerHTML = `
+      <header class="top"><a class="icon-btn" href="#/musica/${s.id}" aria-label="Voltar">${icon("back")}</a><h2>Minha versão</h2><a class="icon-btn fill" href="#/musica/${s.id}" aria-label="Pronto">${icon("check")}</a></header>
+      <p class="muted" style="margin:4px 0 0">Toque num <b style="color:var(--red-2)">acorde</b> para trocar ou apagar. Toque numa <b style="color:var(--text)">palavra</b> para pôr um acorde em cima. Toque no nome de uma parte para apagá-la.</p>
+      <div class="ed-tools">
+        <button class="btn small" id="undo" disabled>Desfazer</button>
+        <div class="ctl"><button class="icon-btn" id="trDn" aria-label="Meio tom abaixo">${icon("minus")}</button><span class="lbl">tom<small>tudo</small></span><button class="icon-btn" id="trUp" aria-label="Meio tom acima">${icon("plus")}</button></div>
+        <button class="btn small" id="raw">Texto</button>
+      </div>
+      <div class="sheet-text edit" id="ed" style="--fs:${db.settings.fs}px"></div>`;
+    const commit = (next, msg) => { hist.push(lines.slice()); lines = next; s.mine = lines.join("\n"); s.updatedAt = Date.now(); save(); draw(); $("#undo").disabled = false; if (msg) toast(msg); };
+    const isPair = i => isChordLine(lines[i] || "") && lines[i + 1] && lines[i + 1].trim() && !isChordLine(lines[i + 1]) && !isTabLine(lines[i + 1]) && !/^\s*\[/.test(lines[i + 1]);
+    const wordsHTML = (text, base, li) => {
+      let out = "", last = 0; const re = /\S+/g; let m;
+      while ((m = re.exec(text))) { out += esc(text.slice(last, m.index)).replace(/ /g, " "); out += `<span class="wd" data-l="${li}" data-c="${base + m.index}">${esc(m[0])}</span>`; last = m.index + m[0].length; }
+      return out + esc(text.slice(last));
+    };
+    const chordBtn = (li, col, tok) => `<button class="c cb" data-l="${li}" data-c="${col}">${esc(tok)}</button>`;
+    function draw() {
+      const out = [];
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (!line.trim()) { out.push(`<div class="gap"></div>`); continue; }
+        const sec = /^(\s*\[[^\]]+\])(.*)$/.exec(line);
+        if (sec) {
+          out.push(`<button class="sec secb" data-s="${i}">${esc(sec[1].trim().replace(/^\[|\]$/g, ""))}</button>`);
+          if (sec[2].trim() && isChordLine(sec[2])) { const off = sec[1].length; out.push(`<div class="crow">${tokensOf(sec[2]).map(t => isChordTok(t.tok) ? chordBtn(i, off + t.col, t.tok) : "").join("")}</div>`); }
+          continue;
+        }
+        if (isTabLine(line)) { out.push(`<pre class="tab">${esc(line)}</pre>`); continue; }
+        if (isPair(i)) {
+          const cs = tokensOf(line).filter(t => isChordTok(t.tok)), lyr = lines[i + 1];
+          const segs = [];
+          if (!cs.length || cs[0].col > 0) segs.push({ c: null, from: 0, to: cs.length ? cs[0].col : lyr.length });
+          cs.forEach((c, k) => segs.push({ c, from: c.col, to: k + 1 < cs.length ? cs[k + 1].col : lyr.length }));
+          out.push(`<div class="pair">${segs.map(g => `<span class="sg"><span class="c">${g.c ? chordBtn(i, g.c.col, g.c.tok) : " "}</span><span class="w">${wordsHTML(lyr.slice(g.from, g.to), g.from, i + 1) || " "}</span></span>`).join("")}</div>`);
+          i++; continue;
+        }
+        if (isChordLine(line)) { out.push(`<div class="crow">${tokensOf(line).map(t => isChordTok(t.tok) ? chordBtn(i, t.col, t.tok) : "").join("")}</div>`); continue; }
+        out.push(`<div class="lyr">${wordsHTML(line, 0, i)}</div>`);
+      }
+      $("#ed").innerHTML = out.join("") || `<p class="muted">Vazia. Use “Texto” para escrever.</p>`;
+      $$("#ed .cb").forEach(b => b.onclick = () => {
+        const li = +b.dataset.l, col = +b.dataset.c;
+        chordPicker("Trocar acorde", b.textContent, v => {
+          const next = lines.slice(); const sec = /^(\s*\[[^\]]+\])(.*)$/.exec(next[li]);
+          if (sec) { const off = sec[1].length; next[li] = sec[1] + buildLine(tokensOf(sec[2]).map(t => t.col + off === col ? { col: t.col, tok: v } : t)); }
+          else next[li] = buildLine(tokensOf(next[li]).map(t => t.col === col ? { col, tok: v } : t));
+          commit(next);
+        }, () => {
+          const next = lines.slice(); const sec = /^(\s*\[[^\]]+\])(.*)$/.exec(next[li]);
+          if (sec) { const off = sec[1].length; next[li] = sec[1] + buildLine(tokensOf(sec[2]).filter(t => t.col + off !== col)); }
+          else { const rest = tokensOf(next[li]).filter(t => t.col !== col); if (rest.some(t => isChordTok(t.tok))) next[li] = buildLine(rest); else next.splice(li, 1); }
+          commit(next, "Acorde apagado");
+        });
+      });
+      $$("#ed .wd").forEach(w => w.onclick = () => {
+        const li = +w.dataset.l, col = +w.dataset.c;
+        chordPicker(`Acorde em “${w.textContent}”`, "", v => {
+          const next = lines.slice();
+          if (li > 0 && isChordLine(next[li - 1]) && !/^\s*\[/.test(next[li - 1])) next[li - 1] = buildLine(tokensOf(next[li - 1]).concat({ col, tok: v }));
+          else next.splice(li, 0, " ".repeat(col) + v);
+          commit(next);
+        });
+      });
+      $$("#ed .secb").forEach(b => b.onclick = async () => {
+        const i0 = +b.dataset.s;
+        let i1 = i0 + 1; while (i1 < lines.length && !/^\s*\[/.test(lines[i1])) i1++;
+        if (await confirmSheet(`Apagar “${b.textContent}”?`, "Essa parte sai da sua versão. A original continua guardada.", "Apagar parte", true)) {
+          const next = lines.slice(); next.splice(i0, i1 - i0); commit(next, "Parte apagada");
+        }
+      });
+    }
+    $("#undo").onclick = () => { if (!hist.length) return; lines = hist.pop(); s.mine = lines.join("\n"); save(); draw(); $("#undo").disabled = !hist.length; };
+    const trAll = d => commit(lines.map(l => {
+      const sec = /^(\s*\[[^\]]+\])(.*)$/.exec(l);
+      if (sec && isChordLine(sec[2])) return sec[1] + buildLine(tokensOf(sec[2]).map(t => ({ col: t.col, tok: isChordTok(t.tok) ? trChord(t.tok, d, null) : t.tok })));
+      return isChordLine(l) ? buildLine(tokensOf(l).map(t => ({ col: t.col, tok: isChordTok(t.tok) ? trChord(t.tok, d, null) : t.tok }))) : l;
+    }), d > 0 ? "Subiu meio tom" : "Desceu meio tom");
+    $("#trDn").onclick = () => { trAll(-1); if (s.key) { s.key = trKey(s.key, -1); save(); } };
+    $("#trUp").onclick = () => { trAll(1); if (s.key) { s.key = trKey(s.key, 1); save(); } };
+    $("#raw").onclick = () => { location.hash = `#/editar/${s.id}?v=mine`; };
+    draw();
+    cleanup = () => document.body.classList.remove("no-tabs");
   }
 
   /* ---------- Afinador ---------- */
@@ -773,8 +895,9 @@
     const params = new URLSearchParams(qs || "");
     const parts = path.split("/").filter(Boolean);
     let tab = "lib";
-    document.body.classList.toggle("no-tabs", ["editar", "nova", "afinacao"].includes(parts[0]));
+    document.body.classList.toggle("no-tabs", ["editar", "nova", "afinacao", "versao"].includes(parts[0]));
     if (parts[0] === "musica") viewSong(parts[1]);
+    else if (parts[0] === "versao") viewVersion(parts[1]);
     else if (parts[0] === "editar") viewEdit(parts[1], params);
     else if (parts[0] === "nova") viewEdit(null, params);
     else if (parts[0] === "afinador") { tab = "tuner"; viewTuner(params); }

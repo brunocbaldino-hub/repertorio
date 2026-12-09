@@ -217,6 +217,36 @@
   const getPending = () => { try { const p = JSON.parse(localStorage.getItem(PKEY) || "null"); return p && Date.now() - p.at < 3 * 3600e3 ? p : null; } catch { return null; } };
   const setPending = p => p ? localStorage.setItem(PKEY, JSON.stringify(p)) : localStorage.removeItem(PKEY);
 
+  /* ---------- discos ---------- */
+  const ALBUMS = window.ALBUMS || [];
+  const albumById = id => ALBUMS.find(a => a.id === id);
+  const spotifyUrl = q => "https://open.spotify.com/search/" + encodeURIComponent(q);
+  const hasCifra = s => looksLikeCifra(s.body) || looksLikeCifra(s.mine);
+  function coverHTML(a, big) {
+    const [c1, c2, c3, ink] = a.colors;
+    return `<div class="disc${big ? " big" : ""}" style="--c1:${c1};--c2:${c2};--c3:${c3};--ink:${ink}"><span class="disc-t">${esc(a.title)}</span><span class="disc-a">${esc(a.artist)} · ${a.year}</span></div>`;
+  }
+  function trackSong(a, t) {
+    return db.songs.find(s => s.album === a.id && s.track === t.n) || db.songs.find(s => norm(s.title) === norm(t.title) && norm(s.artist).startsWith(norm(a.artist)));
+  }
+  function openTrack(a, t) {
+    let s = trackSong(a, t);
+    if (!s) {
+      const now = Date.now();
+      s = { id: uid(), title: t.title, artist: a.artist, album: a.id, track: t.n, tuning: t.tuning || a.tuning || "padrao", capo: 0, key: "", status: "quero",
+        body: "", mine: "", notes: "", createdAt: now, updatedAt: now, opened: now, transpose: 0 };
+      db.songs.push(s); save();
+    } else if (!s.album) { s.album = a.id; s.track = t.n; save(); }
+    location.hash = "#/musica/" + s.id;
+  }
+  function setTheme(albumId) {
+    const a = albumId && albumById(albumId);
+    const st = document.documentElement.style;
+    if (a) { st.setProperty("--red", a.accent); st.setProperty("--red-2", a.chord); st.setProperty("--chord", a.chord); st.setProperty("--bg", a.bg); }
+    else ["--red", "--red-2", "--chord", "--bg"].forEach(v => st.removeProperty(v));
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = a ? a.bg : "#150d17";
+  }
+
   /* ---------- UI helpers ---------- */
   const view = $("#view");
   function toast(msg) {
@@ -328,6 +358,7 @@
     view.innerHTML = `
       <header class="top"><h1>repertório</h1><span class="dots3" aria-hidden="true"><i></i><i></i><i></i></span></header>
       ${p ? `<div class="import-card"><span class="grow"><div class="t">Trazer a cifra de ${esc(p.title)}</div><div class="s">Copiou no site? Um toque e salva.</div></span><button class="btn primary small" id="impGo">Trazer</button><button class="x" id="impX" aria-label="Descartar"><svg style="transform:rotate(45deg)"><use href="#i-plus"/></svg></button></div>` : ""}
+      ${ALBUMS.length ? `<div class="discs">${ALBUMS.map(a => `<a href="#/disco/${a.id}" class="disc-link" aria-label="${esc(a.title)}">${coverHTML(a)}</a>`).join("")}</div>` : ""}
       <label class="search">${icon("search")}<input id="q" type="search" enterkeyhint="search" placeholder="Música ou artista" value="${esc(libState.q)}" autocomplete="off"></label>
       <div class="chips" id="chips">
         <button class="chip" data-f="all">Todas · ${db.songs.length}</button>
@@ -346,7 +377,7 @@
     const byTitle = (a, b) => a.title.localeCompare(b.title, "pt-BR");
     const row = s => {
       const t = tuningById(s.tuning);
-      return `<li><a href="#/musica/${s.id}"><span class="st ${s.status || "quero"}" title="${STATUS[s.status] || ""}"></span><span class="meta"><div class="t">${esc(s.title)}${s.mine ? `<span class="mine-mark">minha versão</span>` : ""}</div><div class="a">${esc(s.artist || "Sem artista")}${s.capo ? ` · capo ${s.capo}` : ""}${t.id !== "padrao" ? ` · ${esc(shortName(t))}` : ""}</div></span>${tdots(t)}</a></li>`;
+      return `<li><a href="#/musica/${s.id}"><span class="st ${s.status || "quero"}" title="${STATUS[s.status] || ""}"></span><span class="meta"><div class="t">${esc(s.title)}${s.mine && looksLikeCifra(s.mine) ? `<span class="mine-mark">minha versão</span>` : !hasCifra(s) ? `<span class="mine-mark" style="color:var(--text-3)">sem cifra</span>` : ""}</div><div class="a">${esc(s.artist || "Sem artista")}${s.capo ? ` · capo ${s.capo}` : ""}${t.id !== "padrao" ? ` · ${esc(shortName(t))}` : ""}</div></span>${tdots(t)}</a></li>`;
     };
     const draw = () => {
       $$("#chips .chip").forEach(c => c.setAttribute("aria-pressed", c.dataset.f === libState.filter));
@@ -513,10 +544,12 @@
     view.innerHTML = `
       <header class="top"><a class="icon-btn" href="#/" aria-label="Voltar">${icon("back")}</a><span class="grow"></span><a class="icon-btn" id="editBtn" href="#" aria-label="Editar">${icon("edit")}</a></header>
       <div class="cover">
+        ${s.album && albumById(s.album) ? `<a class="from-album" href="#/disco/${s.album}">Faixa ${s.track} · ${esc(albumById(s.album).title)} (${albumById(s.album).year})</a>` : ""}
         <h1>${esc(s.title)}</h1><p class="by">${esc(s.artist || "Sem artista")}</p>
         <div class="facts">
           <a class="fact ${t.id !== "padrao" ? "tuning" : ""}" href="#/afinador?t=${t.id}&s=${s.id}">${tdots(t)}<span><b>${esc(shortName(t))}</b></span>${icon("tuner")}</a>
           ${s.capo ? `<span class="fact">Capo <b>${s.capo}ª</b></span>` : ""}
+          <a class="fact" href="${spotifyUrl(s.title + " " + (s.artist || ""))}" target="_blank" rel="noopener">${icon("sound")}<b>Ouvir</b></a>
           <span class="fact" id="keyFact" hidden>Tom <b id="keyLbl"></b></span>
         </div>
         ${s.notes ? `<p class="song-notes">${esc(s.notes)}</p>` : ""}
@@ -535,7 +568,7 @@
         $("#content").innerHTML = `<div class="no-version"><p>Você ainda não tem a sua versão. Ela começa igual à original e aí é só tocar no acorde para trocar, tocar na palavra para pôr acorde e apagar as partes que você não faz.</p><button class="btn primary" id="mk">${icon("edit")} Criar minha versão</button></div>`;
         $("#mk").onclick = () => { s.mine = s.body; s.view = "mine"; save(); location.hash = `#/versao/${s.id}`; };
       } else if (ver === "body" && !looksLikeCifra(s.body)) {
-        $("#content").innerHTML = `<div class="no-version"><p>${s.body.trim() ? "O que foi salvo aqui não parece uma cifra (sem acordes)." : "Esta música ainda não tem cifra."}</p><button class="btn primary" id="refetch">${icon("search")} Buscar a cifra de ${esc(s.title)}</button>${s.body.trim() ? `<p class="muted" style="margin-top:22px">Texto salvo:</p><p class="muted" style="white-space:pre-wrap;word-break:break-word">${esc(s.body.slice(0, 400))}</p>` : ""}</div>`;
+        $("#content").innerHTML = `<div class="no-version"><p>${s.body.trim() ? "O que foi salvo aqui não parece uma cifra (sem acordes)." : "Ainda sem cifra. Você bota uma vez e ela fica aqui para sempre, offline."}</p><div class="row" style="flex-wrap:wrap"><button class="btn primary" id="refetch">${icon("search")} Trazer a cifra</button><a class="btn" href="#/editar/${s.id}">${icon("edit")} Escrever de ouvido</a></div>${s.body.trim() ? `<p class="muted" style="margin-top:22px">Texto salvo:</p><p class="muted" style="white-space:pre-wrap;word-break:break-word">${esc(s.body.slice(0, 400))}</p>` : ""}</div>`;
         $("#refetch").onclick = async () => {
           if (!navigator.onLine) return toast("Sem internet agora");
           $("#refetch").disabled = true;
@@ -700,6 +733,27 @@
     $("#raw").onclick = () => { location.hash = `#/editar/${s.id}?v=mine`; };
     draw();
     cleanup = () => document.body.classList.remove("no-tabs");
+  }
+
+  /* ---------- Disco ---------- */
+  function viewAlbum(id) {
+    const a = albumById(id);
+    if (!a) return (location.hash = "#/");
+    view.innerHTML = `
+      <header class="top"><a class="icon-btn" href="#/" aria-label="Voltar">${icon("back")}</a><span class="grow"></span></header>
+      ${coverHTML(a, true)}
+      <div class="album-head">
+        <h1>${esc(a.title)}</h1>
+        <p class="by">${esc(a.artist)} · ${a.year}${a.label ? " · " + esc(a.label) : ""}</p>
+        <a class="btn small" href="${spotifyUrl(a.title + " " + a.artist)}" target="_blank" rel="noopener">${icon("sound")} Ouvir o disco no Spotify</a>
+        ${a.note ? `<p class="muted" style="margin-top:14px">${esc(a.note)}</p>` : ""}
+      </div>
+      <ol class="tracks">${a.tracks.map(t => {
+        const s = trackSong(a, t), tu = tuningById((s && s.tuning) || t.tuning || a.tuning || "padrao");
+        const st = s && hasCifra(s) ? (s.mine && looksLikeCifra(s.mine) ? "minha versão" : "com cifra") : "sem cifra";
+        return `<li><button data-n="${t.n}"><span class="tn">${t.n}</span><span class="meta"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.by || "")}</div></span>${st === "sem cifra" ? "" : `<span class="tst">${st}</span>`}${tdots(tu)}</button></li>`;
+      }).join("")}</ol>`;
+    $$(".tracks [data-n]").forEach(b => b.onclick = () => openTrack(a, a.tracks.find(t => t.n === +b.dataset.n)));
   }
 
   /* ---------- Afinador ---------- */
@@ -895,8 +949,11 @@
     const params = new URLSearchParams(qs || "");
     const parts = path.split("/").filter(Boolean);
     let tab = "lib";
-    document.body.classList.toggle("no-tabs", ["editar", "nova", "afinacao", "versao"].includes(parts[0]));
-    if (parts[0] === "musica") viewSong(parts[1]);
+    document.body.classList.toggle("no-tabs", ["editar", "nova", "afinacao", "versao", "disco"].includes(parts[0]));
+    const songNow = parts[0] === "musica" || parts[0] === "versao" ? songById(parts[1]) : null;
+    setTheme(parts[0] === "disco" ? parts[1] : songNow && songNow.album);
+    if (parts[0] === "disco") viewAlbum(parts[1]);
+    else if (parts[0] === "musica") viewSong(parts[1]);
     else if (parts[0] === "versao") viewVersion(parts[1]);
     else if (parts[0] === "editar") viewEdit(parts[1], params);
     else if (parts[0] === "nova") viewEdit(null, params);

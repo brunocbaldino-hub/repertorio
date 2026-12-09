@@ -118,19 +118,51 @@
     }
     return out;
   }
+  // acorde em cima da sílaba (estilo songbook), em fonte normal; tablatura continua alinhada
+  function chordsOf(line, semi, flats) {
+    const out = []; const re = /\S+/g; let m;
+    while ((m = re.exec(line))) out.push({ col: m.index, tok: isChordTok(m[0]) ? trChord(m[0], semi, flats) : m[0], chord: isChordTok(m[0]) });
+    return out;
+  }
+  function chordRow(line, semi, flats) {
+    return `<div class="crow">${chordsOf(line, semi, flats).map(c => c.chord ? `<span class="c">${esc(c.tok)}</span>` : `<span class="cx">${esc(c.tok)}</span>`).join("")}</div>`;
+  }
+  function pairHTML(cline, lyric, semi, flats) {
+    const cs = chordsOf(cline, semi, flats).filter(c => c.chord);
+    const segs = [];
+    if (!cs.length || cs[0].col > 0) segs.push({ c: "", w: lyric.slice(0, cs.length ? cs[0].col : undefined) });
+    cs.forEach((c, i) => segs.push({ c: c.tok, w: lyric.slice(c.col, i + 1 < cs.length ? cs[i + 1].col : undefined) }));
+    return `<div class="pair">${segs.map(g => {
+      const w = g.w.replace(/^ +/, m => "\u00a0".repeat(m.length));
+      const midWord = /\S$/.test(g.w) ? " mid" : "";
+      return `<span class="sg${midWord}"><span class="c">${esc(g.c) || "\u00a0"}</span><span class="w">${esc(w) || "\u00a0"}</span></span>`;
+    }).join("")}</div>`;
+  }
   function renderSheet(body, semi, flats) {
-    return String(body || "").replace(/\r/g, "").split("\n").map(line => {
-      if (!line.trim()) return `<div class="ln"></div>`;
+    const lines = String(body || "").replace(/\r/g, "").split("\n");
+    const isPlainLyric = l => l && l.trim() && !isChordLine(l) && !isTabLine(l) && !/^\s*\[/.test(l);
+    const out = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!line.trim()) { out.push(`<div class="gap"></div>`); continue; }
       const sec = /^(\s*\[[^\]]+\])(.*)$/.exec(line);
       if (sec) {
         const label = esc(sec[1].trim().replace(/^\[|\]$/g, ""));
-        if (!sec[2].trim()) return `<span class="sec">${label}</span>`;
-        if (isChordLine(sec[2])) return `<div class="ln"><span class="sec" style="display:inline;margin:0">${label}</span>${chordLineHTML(sec[2], semi, flats)}</div>`;
+        if (!sec[2].trim()) { out.push(`<div class="sec">${label}</div>`); continue; }
+        if (isChordLine(sec[2])) { out.push(`<div class="sec">${label}</div>${chordRow(sec[2], semi, flats)}`); continue; }
       }
-      if (isTabLine(line)) return `<div class="ln tab">${esc(line)}</div>`;
-      if (isChordLine(line)) return `<div class="ln">${chordLineHTML(line, semi, flats)}</div>`;
-      return `<div class="ln lyr">${esc(line)}</div>`;
-    }).join("");
+      if (isTabLine(line)) {
+        const tab = [line];
+        while (i + 1 < lines.length && isTabLine(lines[i + 1])) tab.push(lines[++i]);
+        out.push(`<pre class="tab">${esc(tab.join("\n"))}</pre>`); continue;
+      }
+      if (isChordLine(line)) {
+        if (isPlainLyric(lines[i + 1])) { out.push(pairHTML(line, lines[++i], semi, flats)); continue; }
+        out.push(chordRow(line, semi, flats)); continue;
+      }
+      out.push(`<div class="lyr">${esc(line.trim())}</div>`);
+    }
+    return out.join("");
   }
   const looksLikeCifra = text => String(text || "").split("\n").filter(isChordLine).length >= 2;
 
@@ -737,7 +769,11 @@
   window.addEventListener("offline", relib);
   route();
 
-  if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !window.__reloaded) { window.__reloaded = true; location.reload(); } });
+    navigator.serviceWorker.register("sw.js").then(r => r.update()).catch(() => {});
+  }
 
   window.__rep = { parsePasted, renderSheet, trChord, trKey, isChordLine, ccSearch, looksLikeCifra };
 })();

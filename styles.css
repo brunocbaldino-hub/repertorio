@@ -133,13 +133,19 @@ body.no-tabs .tabbar{display:none}
 .versions button[aria-pressed="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--red)}
 .song-notes{color:var(--text-2);font-size:15px;margin:14px 0 0;white-space:pre-wrap}
 
-.sheet-text{font-family:var(--mono);font-size:var(--fs,16px);line-height:1.55;white-space:pre;overflow-x:auto;margin:18px -20px 0;padding:0 20px 40vh;-webkit-overflow-scrolling:touch}
-.sheet-text .ln{min-height:1.55em}
-.sheet-text .ch{color:var(--red-2);font-weight:700}
-.sheet-text .sec{font-family:var(--ui);color:var(--paper);font-weight:800;font-size:.8em;margin-top:1.1em;display:block}
-.sheet-text .sec::before{content:"";display:inline-block;width:.5em;height:.5em;border-radius:50%;background:var(--red);margin-right:.45em;vertical-align:.05em}
-.sheet-text .tab{color:var(--text-2)}
-.sheet-text .lyr{color:var(--text)}
+.sheet-text{font-size:var(--fs,17px);line-height:1.3;margin:22px 0 0;padding:0 0 40vh}
+.sheet-text .sec{color:var(--paper);font-weight:800;font-size:.82em;margin:1.4em 0 .5em;display:flex;align-items:center;gap:.45em}
+.sheet-text .sec::before{content:"";width:.55em;height:.55em;border-radius:50%;background:var(--red);flex:none}
+.sheet-text .gap{height:.7em}
+.sheet-text .crow{display:flex;flex-wrap:wrap;gap:.35em 1.1em;margin:.15em 0 .35em}
+.sheet-text .c{color:var(--red-2);font-weight:800;letter-spacing:-.01em;font-size:.92em;white-space:nowrap}
+.sheet-text .cx{color:var(--text-3);font-size:.85em}
+.sheet-text .pair{display:flex;flex-wrap:wrap;align-items:flex-end;margin:.2em 0 .55em;row-gap:.3em}
+.sheet-text .sg{display:inline-flex;flex-direction:column}
+.sheet-text .sg .c{min-height:1.2em;padding-right:.5em}
+.sheet-text .sg .w{white-space:pre;color:var(--text)}
+.sheet-text .lyr{color:var(--text);margin:.15em 0 .45em}
+.sheet-text .tab{font-family:var(--mono);font-size:.78em;line-height:1.35;color:var(--text-2);overflow-x:auto;margin:.4em 0 .8em;white-space:pre}
 .no-version{padding:28px 0;color:var(--text-2)}
 .no-version p{margin:0 0 16px;max-width:34ch}
 

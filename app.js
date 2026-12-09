@@ -262,13 +262,13 @@
   let cleanup = null, draft = null;
 
   /* ---------- importar do site em 1 toque ---------- */
-  function openOnline(doc) {
-    const saved = db.songs.find(s => norm(s.title) === norm(doc.m) && norm(s.artist) === norm(doc.a));
+  function openOnline(doc, songId) {
+    const saved = songId ? null : db.songs.find(s => norm(s.title) === norm(doc.m) && norm(s.artist) === norm(doc.a));
     const s = openSheet(`<h3>${esc(doc.m)}</h3><p>${esc(doc.a)}${saved ? " · já está no seu repertório" : ""}</p>
       <ol class="steps"><li>Toque em <b>Abrir a cifra</b>.</li><li>No site, toque e segure no começo da cifra, arraste até o fim e toque em <b>Copiar</b>.</li><li>Volte para o app: ele traz a cifra com um toque.</li></ol>
       <div class="row">${saved ? `<a class="btn grow" href="#/musica/${saved.id}">Ver a minha</a>` : ""}<button class="btn primary grow" data-open>Abrir a cifra</button></div>`);
     $("[data-open]", s.el).onclick = () => {
-      setPending({ title: doc.m, artist: doc.a, url: ccUrl(doc), at: Date.now() });
+      setPending({ title: doc.m, artist: doc.a, url: ccUrl(doc), at: Date.now(), songId: songId || null });
       s.close();
       window.open(ccUrl(doc), "_blank");
       const h = location.hash; if (!h || h === "#/" || h.startsWith("#/buscar")) viewLibrary();
@@ -285,6 +285,15 @@
     if (!looksLikeCifra(text)) return toast("O que está copiado não parece uma cifra. Copie o texto da cifra e tente de novo.");
     const x = parsePasted(text, p);
     const now = Date.now();
+    const existing = p.songId && songById(p.songId);
+    if (existing) {
+      Object.assign(existing, { body: x.body, key: x.key || existing.key, capo: x.capo || existing.capo, source: p.url, updatedAt: now, view: "body" });
+      if (x.tuning) existing.tuning = x.tuning;
+      save(); setPending(null); $("#sheet-root").innerHTML = "";
+      toast("Cifra trazida");
+      if (location.hash === "#/musica/" + existing.id) route(); else location.hash = "#/musica/" + existing.id;
+      return;
+    }
     const song = { id: uid(), title: p.title, artist: p.artist, tuning: x.tuning || "padrao", capo: x.capo, key: x.key, status: "aprendendo",
       body: x.body, mine: "", notes: "", source: p.url, createdAt: now, updatedAt: now, opened: now, transpose: 0 };
     db.songs.push(song); save(); setPending(null);
@@ -441,6 +450,7 @@
     $$("#st button").forEach(b => b.onclick = () => { status = b.dataset.v; drawSt(); });
     const applyPaste = text => {
       if (!text || !text.trim()) return toast("Nada copiado ainda");
+      if (!looksLikeCifra(text)) return toast("O que está copiado não parece uma cifra. Copie a cifra no site e tente de novo.");
       const p = parsePasted(text, f.title.value.trim() ? { title: f.title.value, artist: f.artist.value } : null);
       f.body.value = p.body;
       if (p.title && !f.title.value.trim()) f.title.value = p.title;
@@ -458,7 +468,7 @@
     f.body.addEventListener("paste", e => {
       if (f.body.value.trim()) return;
       const t = e.clipboardData && e.clipboardData.getData("text");
-      if (t) { e.preventDefault(); applyPaste(t); }
+      if (t && looksLikeCifra(t)) { e.preventDefault(); applyPaste(t); }
     });
     if (draft && draft.paste) setTimeout(() => $("#pasteBtn").click(), 50);
     draft = null;
@@ -521,6 +531,18 @@
       if (ver === "mine" && !s.mine) {
         $("#content").innerHTML = `<div class="no-version"><p>Você ainda não tem a sua versão. Ela começa como cópia da original, e aí você muda acordes, corta partes e anota do jeito que toca.</p><button class="btn primary" id="mk">${icon("edit")} Criar minha versão</button></div>`;
         $("#mk").onclick = () => { location.hash = `#/editar/${s.id}?v=mine`; };
+      } else if (ver === "body" && !looksLikeCifra(s.body)) {
+        $("#content").innerHTML = `<div class="no-version"><p>${s.body.trim() ? "O que foi salvo aqui não parece uma cifra (sem acordes)." : "Esta música ainda não tem cifra."}</p><button class="btn primary" id="refetch">${icon("search")} Buscar a cifra de ${esc(s.title)}</button>${s.body.trim() ? `<p class="muted" style="margin-top:22px">Texto salvo:</p><p class="muted" style="white-space:pre-wrap;word-break:break-word">${esc(s.body.slice(0, 400))}</p>` : ""}</div>`;
+        $("#refetch").onclick = async () => {
+          if (!navigator.onLine) return toast("Sem internet agora");
+          $("#refetch").disabled = true;
+          try {
+            const docs = (await ccSearch(s.title + " " + (s.artist || ""))).filter(d => d.t === "2" && d.d && d.u);
+            const best = docs.find(d => norm(d.m) === norm(s.title)) || docs[0];
+            if (best) openOnline(best, s.id); else toast("Não achei essa música online");
+          } catch { toast("A busca online não respondeu. Tente de novo."); }
+          $("#refetch").disabled = false;
+        };
       } else {
         $("#content").innerHTML = `<div class="sheet-text" id="sheet" style="--fs:${db.settings.fs}px">${renderSheet(ver === "mine" ? s.mine : s.body, semi, prefersFlats(s, semi))}</div>
           ${ver === "body" && s.source ? `<p class="muted" style="margin:-36vh 0 36vh">Fonte: <a href="${esc(s.source)}" target="_blank" rel="noopener">Cifra Club</a></p>` : ""}`;
